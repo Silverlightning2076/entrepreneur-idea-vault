@@ -181,12 +181,27 @@ def now():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+def sync_admin_from_env(c):
+    """Make ADMIN_EMAIL / ADMIN_PASSWORD (as saved on the host) always work as the admin login."""
+    email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    pw = os.environ.get("ADMIN_PASSWORD", "").strip()
+    if not email or not pw:
+        return
+    row = c.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
+    if row:
+        c.execute("UPDATE users SET pw_hash=?, is_admin=1, status='active' WHERE id=?", (hash_pw(pw), row["id"]))
+    else:
+        c.execute("INSERT INTO users(email,pw_hash,name,role,tier,status,is_admin,created_at) VALUES(?,?,?,?,?,?,1,?)",
+                  (email, hash_pw(pw), "Club Admin", "entrepreneur", "founder", "active", now()))
+
+
 def init_db():
     with db() as c:
         c.executescript(SCHEMA)
+        sync_admin_from_env(c)
         if not c.execute("SELECT 1 FROM users WHERE is_admin=1").fetchone():
             email = os.environ.get("ADMIN_EMAIL", "admin@example.test").strip().lower()
-            pw = os.environ.get("ADMIN_PASSWORD", "")
+            pw = os.environ.get("ADMIN_PASSWORD", "").strip()
             generated = not pw
             if generated:
                 pw = secrets.token_urlsafe(12)
