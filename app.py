@@ -40,6 +40,20 @@ STRIPE_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
 DEMO_PAYMENTS = not STRIPE_KEY
 CLUB_NAME = os.environ.get("CLUB_NAME", "Entrepreneur Idea Vault")
+
+# The club mark: a vault dial with a lightbulb (an idea) at its center.
+LOGO_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Entrepreneur Idea Vault logo">'
+    '<circle cx="32" cy="32" r="29.5" fill="#1B2A4E" stroke="#E0B25A" stroke-width="3"/>'
+    '<circle cx="32" cy="32" r="23.5" fill="none" stroke="#E0B25A" stroke-width="4" stroke-dasharray="2.2 16.26" transform="rotate(-91 32 32)"/>'
+    '<circle cx="32" cy="27" r="9.5" fill="#E0B25A"/>'
+    '<path d="M26.5 33 h11 l-1.6 6.5 h-7.8 z" fill="#E0B25A"/>'
+    '<rect x="27.5" y="41" width="9" height="2.6" rx="1.3" fill="#E0B25A"/>'
+    '<rect x="28.8" y="45" width="6.4" height="2.6" rx="1.3" fill="#E0B25A"/>'
+    '<path d="M29 25.5 a3.5 3.5 0 0 1 3 -3.2" fill="none" stroke="#1B2A4E" stroke-width="1.8" stroke-linecap="round"/>'
+    '</svg>'
+)
+LOGO_URI = "data:image/svg+xml;base64," + base64.b64encode(LOGO_SVG.encode()).decode()
 FOUNDING_LIMIT = 100
 
 TIERS = {
@@ -307,13 +321,14 @@ def layout(title, body, user=None, csrf="", msg="", wide=False):
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · {e(CLUB_NAME)}</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/static/style.css"></head><body>
 {demo}
-<header class="top"><div class="wrap top-in"><a class="logo" href="/">{e(CLUB_NAME)}</a>{nav}</div></header>
+<header class="top"><div class="wrap top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="34" height="34"><span>{e(CLUB_NAME)}</span></a>{nav}</div></header>
 <main class="wrap {'wide' if wide else ''}">{flash}{body}</main>
-<footer class="foot"><div class="wrap">{e(CLUB_NAME)} is a private membership club. It does not sell securities, hold investor funds or give investment advice. <a href="/rules">Club rules</a> · <a href="/help">FAQ, Help and Tutorials</a></div></footer>
+<footer class="foot"><div class="wrap">{e(CLUB_NAME)} is a private membership club. It does not sell securities, hold investor funds or give investment advice. <a href="/about">About the club</a> · <a href="/rules">Club rules</a> · <a href="/help">FAQ, Help and Tutorials</a></div></footer>
 </body></html>'''
 
 
@@ -478,6 +493,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.setup_request()
+        if self.route in ("/logo.svg", "/favicon.ico"):
+            self.out_cookies = []
+            return self.send(LOGO_SVG, ctype="image/svg+xml")
         if self.route == "/static/style.css":
             css = os.path.join(HERE, "static", "style.css")
             if not os.path.exists(css):
@@ -511,33 +529,137 @@ class Handler(BaseHTTPRequestHandler):
     def home(self):
         if is_active(self.user):
             return self.redirect("/ideas")
-        tiers = "".join(f'''<article class="tier{' feature' if k == 'founder' else ''}">
-            <h3>{e(t["name"])}</h3><p class="price">${t["price"]}<small> / month</small></p>
-            <ul>{"".join(f"<li>{e(p)}</li>" for p in t["perks"])}</ul>
-            <a class="btn" href="/apply?tier={k}">Apply as {e(t["name"])}</a></article>''' for k, t in TIERS.items())
-        cats = "".join(f'<span class="chip">{e(n)}</span>' for _, n, _ in CATEGORIES)
+        self.landing()
+
+    def landing(self):
+        """The public landing page: a full description of the club. Also served at /about for members."""
+        ins, fnd, inv = (TIERS[k] for k in ("insider", "founder", "investor"))
         with db() as c:
             members = c.execute("SELECT COUNT(*) FROM users WHERE status='active'").fetchone()[0]
             ideas = c.execute("SELECT COUNT(*) FROM ideas").fetchone()[0]
             founding_left = max(0, FOUNDING_LIMIT - c.execute("SELECT COUNT(*) FROM users WHERE founding=1").fetchone()[0])
+        member_view = is_active(self.user)
+        cta = ('<a class="btn" href="/ideas">Go to the Idea Board</a>' if member_view else
+               '<a class="btn" href="/apply">Apply for membership</a><a class="btn btn-ghost on-dark" href="/login">Member log in</a>')
+
+        steps = [
+            ("Apply", "Tell us who you are, what you are building and which tier you want. Applying is free and takes about five minutes."),
+            ("Get approved", "A club admin reviews every application, usually within 48 hours. This is what keeps the club serious and spam-free."),
+            ("Join", "Once approved, activate your membership with a secure card payment through Stripe. Cancel any time."),
+            ("Post and get feedback", "Share your idea on an Idea Card in the right industry room. Members vote, comment and offer to help."),
+            ("Pitch and grow", "Top-voted ideas pitch live to investor members each month. From there you find partners, backers or customers."),
+        ]
+        steps_html = "".join(f'<li><h3>{e(t)}</h3><p>{e(d)}</p></li>' for t, d in steps)
+
+        features = [
+            ("Idea Board", "The main feed of every idea in the club. Search it, filter by industry and stage, and sort by newest or most votes."),
+            (f"{len(CATEGORIES)} industry rooms", "Every idea lives in a room for its industry, from fashion and food to AI, real estate, medical devices and franchises."),
+            ("NDA Vault", "A locked area for sensitive ideas and inventions. Members must accept the club non-disclosure agreement before they can read the details."),
+            ("Pitch Night", "A monthly live video event. The five ideas with the most votes from the last 45 days pitch to investor members."),
+            ("Crowdfund Corner", "Members list their Kickstarter, Indiegogo or equity crowdfunding campaigns so the club can back them early."),
+            ("Investor interest", "Investors tap I am interested on any idea. The founder sees who is interested and can reach out straight away."),
+            ("Private messages", "Talk one to one with any member to swap details, set up calls or work out a partnership."),
+            ("Member directory", "Find people by role, skill or city: designers, engineers, marketers, manufacturers and investors."),
+            ("Help and tutorials", "A full FAQ and step-by-step guides for entrepreneurs, inventors and investors, so nobody gets lost."),
+        ]
+        feat_html = "".join(f'<article class="feat"><h3>{e(t)}</h3><p>{e(d)}</p></article>' for t, d in features)
+
+        def tick(on):
+            return '<td class="yes">✓</td>' if on is True else (f'<td class="part">{e(on)}</td>' if on else '<td class="no">–</td>')
+        compare_rows = [
+            ("Read every idea and industry room", True, True, True),
+            ("Vote and give feedback", True, True, True),
+            ("Member directory and profiles", True, True, True),
+            ("Pitch Night leaderboard and live calls", True, True, True),
+            ("Post your own ideas and inventions", False, True, False),
+            ("Post to the NDA Vault", False, True, False),
+            ("List a crowdfunding campaign", False, True, False),
+            ("Start private conversations", "Reply only", True, True),
+            ("Mark interest on ideas", False, False, True),
+            ("Verified Investor badge", False, False, True),
+        ]
+        compare = "".join(f'<tr><th scope="row">{e(r[0])}</th>{tick(r[1])}{tick(r[2])}{tick(r[3])}</tr>' for r in compare_rows)
+        tiers = "".join(f'''<article class="tier{' feature' if k == 'founder' else ''}">
+            <h3>{e(t["name"])}</h3><p class="price">${t["price"]}<small> / month</small></p>
+            <p class="muted">{e({"insider": "For people who want to learn, vote and give feedback.", "founder": "For entrepreneurs and inventors with ideas to share.", "investor": "For people looking for businesses to back."}[k])}</p>
+            <ul>{"".join(f"<li>{e(p)}</li>" for p in t["perks"])}</ul>
+            {"" if member_view else f'<a class="btn" href="/apply?tier={k}">Apply as {e(t["name"])}</a>'}</article>''' for k, t in TIERS.items())
+        cats = "".join(f'<div class="room"><span class="code">{i + 1:02d}</span><div><h4>{e(n)}</h4><p>{e(d)}</p></div></div>' for i, (_, n, d) in enumerate(CATEGORIES))
+        teaser = [
+            ("When am I charged?", "Only after an admin approves your application. Applying is free."),
+            ("Can someone steal my idea?", "Only approved, paying members can see ideas, and sensitive work can go in the NDA Vault. Share only what you need to, and file a provisional patent before sharing the details of an invention."),
+            ("Does the club handle investment money?", "No. The club is a meeting place. Investors and founders make their own agreements with their own lawyers, and crowdfunding runs on outside platforms."),
+            ("Can I cancel?", "Yes, any time from your profile. You keep access until the end of the month you paid for."),
+            ("I have an idea but no business yet. Can I join?", "Yes. Many members start at the Idea stage. The club exists to help you take the next step."),
+        ]
+        teaser_html = "".join(f'<details class="faq"><summary>{e(q)}</summary><p>{e(a)}</p></details>' for q, a in teaser)
+
         body = f'''
-<section class="hero">
-  <p class="eyebrow">Members only · Paid entry · Every member vetted</p>
-  <h1>Where ideas become <span>companies</span></h1>
-  <p class="lede">A private club for entrepreneurs, inventors and investors. Post your idea in the right room, get real feedback, find partners, and pitch to investors who pay to be here.</p>
-  <div class="row"><a class="btn" href="/apply">Apply for membership</a><a class="btn btn-ghost" href="/login">Member log in</a></div>
-  <dl class="facts"><div><dt>Members</dt><dd>{members}</dd></div><div><dt>Ideas posted</dt><dd>{ideas}</dd></div><div><dt>Industry rooms</dt><dd>{len(CATEGORIES)}</dd></div><div><dt>Founding spots left</dt><dd>{founding_left}</dd></div></dl>
+<section class="lp-hero">
+  <div class="lp-hero-in">
+    <img class="hero-mark" src="/logo.svg" alt="{e(CLUB_NAME)} logo" width="88" height="88">
+    <p class="eyebrow">Members only · Paid entry · Every member vetted</p>
+    <h1>Where ideas become <span>companies</span></h1>
+    <p class="lede">{e(CLUB_NAME)} is a private, paid club where entrepreneurs and inventors share business ideas, get honest feedback, find partners, and meet investors who are here to back new companies.</p>
+    <div class="row">{cta}</div>
+    <dl class="facts"><div><dt>Members</dt><dd>{members}</dd></div><div><dt>Ideas posted</dt><dd>{ideas}</dd></div><div><dt>Industry rooms</dt><dd>{len(CATEGORIES)}</dd></div><div><dt>Founding spots left</dt><dd>{founding_left}</dd></div></dl>
+  </div>
 </section>
+
+<section class="block lp-intro">
+  <p class="eyebrow">What it is</p>
+  <h2>A private room for people who build things</h2>
+  <p>Most good ideas die because the person who had them never found the right feedback, partner or backer. Public social media is noisy, and nobody wants to post a real idea where anyone can copy it.</p>
+  <p>{e(CLUB_NAME)} fixes that. Every member applies, is approved by a club admin, and pays to be here. Inside, you post ideas in the room for your industry, get feedback from people who take it seriously, and connect directly with investors who pay to see new opportunities.</p>
+  <div class="pillars">
+    <div><h3>Share</h3><p>Post your idea on a simple Idea Card and lock sensitive inventions in the NDA Vault.</p></div>
+    <div><h3>Connect</h3><p>Find co-founders, makers, marketers and mentors in the member directory.</p></div>
+    <div><h3>Fund</h3><p>Pitch to investor members and promote your crowdfunding campaign to the club.</p></div>
+  </div>
+</section>
+
+<section class="block"><p class="eyebrow">How it works</p><h2>From application to Pitch Night</h2><ol class="lp-steps">{steps_html}</ol></section>
+
 <section class="block"><p class="eyebrow">Who it is for</p><h2>Three kinds of members</h2>
 <div class="grid3">
- <article class="card"><h3>Entrepreneurs</h3><p>Post business ideas, get feedback, find co-founders, and apply to monthly Pitch Night.</p></article>
- <article class="card"><h3>Inventors</h3><p>Share inventions in the NDA Vault, where members must accept the club NDA before they can read them.</p></article>
- <article class="card"><h3>Investors</h3><p>Browse ideas by industry and stage, mark interest, and message founders directly.</p></article>
+ <article class="card who"><h3>Entrepreneurs</h3><p>You have a business idea, or a business you want to grow.</p><ul><li>Post ideas and get real feedback</li><li>Find a co-founder or team</li><li>Climb the votes to pitch at Pitch Night</li><li>Promote your crowdfunding campaign</li></ul><p class="tierhint">Best tier: Founder, ${fnd["price"]}/month</p></article>
+ <article class="card who"><h3>Inventors</h3><p>You have a product, prototype or patent and need a path to market.</p><ul><li>Share safely in the NDA Vault</li><li>Meet manufacturers and licensing partners</li><li>Team up with entrepreneurs who can sell it</li><li>Pitch to investors</li></ul><p class="tierhint">Best tier: Founder, ${fnd["price"]}/month</p></article>
+ <article class="card who"><h3>Investors</h3><p>You want early access to new businesses and the people behind them.</p><ul><li>Browse ideas by industry and stage</li><li>Mark interest and message founders</li><li>Reserved seats at Pitch Night</li><li>Verified Investor badge</li></ul><p class="tierhint">Best tier: Investor, ${inv["price"]}/month</p></article>
+</div>
+<p class="muted">Not ready to post yet? The Insider tier, ${ins["price"]}/month, lets you read, vote and give feedback.</p></section>
+
+<section class="block"><p class="eyebrow">Inside the club</p><h2>Everything you get as a member</h2><div class="feats">{feat_html}</div></section>
+
+<section class="block lp-sample"><div class="lp-sample-text"><p class="eyebrow">The Idea Card</p><h2>Every idea, in the same clear format</h2>
+<p>Members post ideas on a simple card, so feedback and investor reviews are quick and fair. Each card has a title, an industry room, a stage, the problem, the solution, the customer and what the founder needs.</p>
+<p class="muted">Stages: <strong>Idea</strong> (on paper), <strong>Prototype</strong> (built, not selling), <strong>Launched</strong> (first customers), <strong>Scaling</strong> (revenue, ready to grow).</p></div>
+<article class="idea sample" aria-label="Example Idea Card"><div class="idea-meta"><span class="cat">Consumer Products &amp; Inventions</span><span class="chip stage-prototype">Prototype</span><span class="chip vault">NDA Vault</span></div>
+<h3>One-hand jar opener for people with arthritis</h3>
+<dl class="sample-dl"><dt>Problem</dt><dd>Millions of people with arthritis struggle with sealed jars every day.</dd><dt>Solution</dt><dd>A wall-mounted gripper that opens any lid with a push. Provisional patent filed.</dd><dt>Customer</dt><dd>Seniors, caregivers, pharmacies</dd><dt>Needs</dt><dd>A licensing partner or $40,000 for tooling</dd></dl>
+<p class="by">Example card · ▲ 18 votes · 7 comments · 2 investors interested</p></article></section>
+
+<section class="block" id="tiers"><p class="eyebrow">Membership</p><h2>Simple monthly pricing</h2><div class="grid3">{tiers}</div>
+<div class="tablewrap lp-compare"><table><thead><tr><th>Compare tiers</th><th>Insider<br>${ins["price"]}</th><th>Founder<br>${fnd["price"]}</th><th>Investor<br>${inv["price"]}</th></tr></thead><tbody>{compare}</tbody></table></div>
+<p class="muted">The first {FOUNDING_LIMIT} members get a permanent Founding Member badge. You are only charged after your application is approved. Cancel any time.</p></section>
+
+<section class="block"><p class="eyebrow">{len(CATEGORIES)} industry rooms</p><h2>A room for every kind of business</h2><div class="rooms">{cats}</div></section>
+
+<section class="block"><p class="eyebrow">Trust and safety</p><h2>Built to protect members and their ideas</h2>
+<div class="feats">
+ <article class="feat"><h3>Every member is vetted</h3><p>No one gets in without an approved application and a paid membership.</p></article>
+ <article class="feat"><h3>NDA Vault</h3><p>Sensitive ideas stay locked until a member accepts the club NDA.</p></article>
+ <article class="feat"><h3>No money held by the club</h3><p>The club never collects or holds investment money. Deals are made directly, with your own lawyer.</p></article>
+ <article class="feat"><h3>Secure payments</h3><p>Membership payments are handled by Stripe. The club never sees your card number.</p></article>
+ <article class="feat"><h3>Active moderation</h3><p>Admins remove spam and suspend members who break the <a href="/rules">club rules</a>.</p></article>
+ <article class="feat"><h3>Cancel any time</h3><p>No contracts. Manage or cancel your membership from your profile.</p></article>
 </div></section>
-<section class="block" id="tiers"><p class="eyebrow">Membership</p><h2>Pick your tier</h2><div class="grid3">{tiers}</div>
-<p class="muted">The first {FOUNDING_LIMIT} members get a Founding Member badge. You are only charged after your application is approved.</p></section>
-<section class="block"><p class="eyebrow">{len(CATEGORIES)} industry rooms</p><h2>Every kind of business</h2><div class="chips">{cats}</div></section>'''
-        self.page("Members-only club for founders", body)
+
+<section class="block"><p class="eyebrow">Questions</p><h2>Common questions</h2><div class="faqs">{teaser_html}</div>
+<p><a href="/help">See all questions, help and tutorials</a></p></section>
+
+<section class="lp-cta"><h2>Your next company could start here</h2>
+<p>Apply today. Founding Member spots left: {founding_left} of {FOUNDING_LIMIT}.</p><div class="row">{cta}</div></section>'''
+        self.page("Members-only club for entrepreneurs, inventors and investors", body)
 
     def help(self):
         with db() as c:
@@ -1317,7 +1439,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 Handler.GET_ROUTES = [
-    (r"/", Handler.home), (r"/rules", Handler.rules), (r"/help", Handler.help),
+    (r"/", Handler.home), (r"/about", Handler.landing), (r"/rules", Handler.rules), (r"/help", Handler.help),
     (r"/apply", lambda h: h.apply_form()), (r"/login", lambda h: h.login_form()),
     (r"/account", Handler.account),
     (r"/ideas", Handler.ideas), (r"/ideas/new", lambda h: h.idea_form()),
