@@ -68,6 +68,68 @@ LP_PHOTOS = {
     "investors": ("1565894898040-71a94b203239", "Two men in suits standing at an office window high above the city"),
     "cta": ("1519090846590-90696b6a0af4", "Two well-dressed professionals talking on a city rooftop"),
 }
+# ----- search engines (Google, Bing, ChatGPT search)
+SITE_URL = BASE_URL or "https://entrepreneurideavault.com"
+SEO_PAGES = {  # public pages search engines may list, with their search-result descriptions
+    "/": "A private, paid club where entrepreneurs and inventors share business ideas, get honest feedback, find partners and meet investors. Every member is vetted.",
+    "/help": "Answers about membership, pricing, the NDA Vault, Pitch Night, crowdfunding and investing at Entrepreneur Idea Vault, plus step-by-step tutorials.",
+    "/rules": "The club rules that keep Entrepreneur Idea Vault safe, respectful and spam-free for entrepreneurs, inventors and investors.",
+    "/apply": "Apply to join Entrepreneur Idea Vault. Applying is free; you are only charged after an admin approves you. Insider, Founder and Investor tiers.",
+    "/contact": "Contact Entrepreneur Idea Vault about membership, billing, partnerships, investors or press.",
+}
+SEO_ALIASES = {"/about": "/"}  # same content as another page: point search engines to the main one
+ROBOTS_TXT = f"""User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /ideas
+Disallow: /categories
+Disallow: /crowdfund
+Disallow: /pitch
+Disallow: /members
+Disallow: /inbox
+Disallow: /profile
+Disallow: /account
+Disallow: /checkout
+Disallow: /billing
+Disallow: /stripe/
+Disallow: /nda
+Disallow: /logout
+Disallow: /comments/
+
+Sitemap: {SITE_URL}/sitemap.xml
+"""
+
+
+def sitemap_xml():
+    urls = "".join(f"<url><loc>{SITE_URL}{p}</loc><changefreq>weekly</changefreq><priority>{'1.0' if p == '/' else '0.6'}</priority></url>"
+                   for p in SEO_PAGES)
+    return f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+
+
+def seo_head(path, title):
+    main = SEO_ALIASES.get(path, path)
+    if main not in SEO_PAGES:
+        return '<meta name="robots" content="noindex">'
+    desc = e(SEO_PAGES[main])
+    url = SITE_URL + main
+    img = _ux(LP_PHOTOS["hero"][0], 1200)
+    full = e(f"{CLUB_NAME}: members-only club for entrepreneurs, inventors and investors" if main == "/" else f"{title} · {CLUB_NAME}")
+    head = f"""<meta name="description" content="{desc}">
+<link rel="canonical" href="{url}">
+<meta property="og:type" content="website"><meta property="og:site_name" content="{e(CLUB_NAME)}">
+<meta property="og:title" content="{full}"><meta property="og:description" content="{desc}">
+<meta property="og:url" content="{url}"><meta property="og:image" content="{e(img)}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{full}">
+<meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{e(img)}">"""
+    if main == "/":
+        data = {"@context": "https://schema.org", "@graph": [
+            {"@type": "Organization", "name": CLUB_NAME, "url": SITE_URL + "/", "logo": SITE_URL + "/logo.svg",
+             "description": SEO_PAGES["/"]},
+            {"@type": "WebSite", "name": CLUB_NAME, "url": SITE_URL + "/"}]}
+        head += '\n<script type="application/ld+json">' + json.dumps(data).replace("<", "\\u003c") + "</script>"
+    return head
+
+
 LP_CSS = """<style>
 .lp-hero.photo{position:relative;overflow:hidden;min-height:min(78vh,640px);display:flex;align-items:center;
  background:linear-gradient(90deg,rgba(14,21,40,.94) 0%,rgba(14,21,40,.82) 45%,rgba(14,21,40,.35) 100%),var(--hero) center/cover no-repeat}
@@ -369,7 +431,7 @@ def avatar(u, size="md"):
     return f'<span class="av av-{size}" style="--h:{hue}" aria-hidden="true">{e(initials)}</span>'
 
 
-def layout(title, body, user=None, csrf="", msg="", wide=False):
+def layout(title, body, user=None, csrf="", msg="", wide=False, path=""):
     nav = ""
     if user and is_active(user):
         unread = 0
@@ -394,6 +456,7 @@ def layout(title, body, user=None, csrf="", msg="", wide=False):
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)} · {e(CLUB_NAME)}</title>
+{seo_head(path, title)}
 <link rel="icon" type="image/svg+xml" href="/logo.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
@@ -521,7 +584,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def page(self, title, body, status=200, wide=False):
-        self.send(layout(title, body, self.user, self.csrf, self.query.get("msg", ""), wide), status)
+        self.send(layout(title, body, self.user, self.csrf, self.query.get("msg", ""), wide, self.route if status == 200 else ""), status)
 
     def not_found(self):
         self.page("Not found", '<section class="narrow"><h1>Page not found</h1><p>That page does not exist or you do not have access to it.</p><p><a href="/">Go to the home page</a></p></section>', 404)
@@ -569,6 +632,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.route in ("/logo.svg", "/favicon.ico"):
             self.out_cookies = []
             return self.send(LOGO_SVG, ctype="image/svg+xml")
+        if self.route == "/robots.txt":
+            self.out_cookies = []
+            return self.send(ROBOTS_TXT, ctype="text/plain; charset=utf-8")
+        if self.route == "/sitemap.xml":
+            self.out_cookies = []
+            return self.send(sitemap_xml(), ctype="application/xml; charset=utf-8")
         if self.route == "/static/style.css":
             css = os.path.join(HERE, "static", "style.css")
             if not os.path.exists(css):
