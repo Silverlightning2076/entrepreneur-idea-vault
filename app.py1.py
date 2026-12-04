@@ -600,8 +600,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ================================================================ public pages
     def home(self):
-        if is_active(self.user):
-            return self.redirect("/ideas")
+        # Everyone, members included, sees the landing page at the home address.
+        # Members still land on the Idea Board right after logging in.
         self.landing()
 
     def landing(self):
