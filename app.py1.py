@@ -57,6 +57,31 @@ LOGO_SVG = (
 LOGO_URI = "data:image/svg+xml;base64," + base64.b64encode(LOGO_SVG.encode()).decode()
 FOUNDING_LIMIT = 100
 
+# Landing page photos: free Unsplash License photos (commercial use allowed), served from Unsplash's image CDN.
+def _ux(pid, w=1200):
+    return f"https://images.unsplash.com/photo-{pid}?auto=format&fit=crop&w={w}&q=70"
+LP_PHOTOS = {
+    "hero": ("1731458769726-cef60c792665", "Business team in suits meeting in a high-rise office above the city"),
+    "skyline": ("1510266420529-eabc63cdd46d", "Professionals in blazers looking out over the city skyline"),
+    "entrepreneurs": ("1758518731706-be5d5230e5a5", "Business team in suits talking around a table in a bright office"),
+    "inventors": ("1564069114553-7215e1ff1890", "People working in a high-rise office with floor-to-ceiling windows"),
+    "investors": ("1565894898040-71a94b203239", "Two men in suits standing at an office window high above the city"),
+    "cta": ("1519090846590-90696b6a0af4", "Two well-dressed professionals talking on a city rooftop"),
+}
+LP_CSS = """<style>
+.lp-hero.photo{position:relative;overflow:hidden;min-height:min(78vh,640px);display:flex;align-items:center;
+ background:linear-gradient(90deg,rgba(14,21,40,.94) 0%,rgba(14,21,40,.82) 45%,rgba(14,21,40,.35) 100%),var(--hero) center/cover no-repeat}
+.lp-hero.photo .lp-hero-in{max-width:640px}
+.lp-hero.photo .hero-mark{width:64px;height:64px}
+.lp-split{display:grid;grid-template-columns:1.1fr .9fr;gap:2.5rem;align-items:center}
+.lp-split figure{margin:0}
+.lp-photo{width:100%;height:100%;min-height:320px;object-fit:cover;border-radius:14px;display:block;box-shadow:0 18px 40px -18px rgba(14,21,40,.45)}
+.who-photo{width:calc(100% + 2.8rem);margin:-1.4rem -1.4rem 1.1rem;height:190px;object-fit:cover;display:block;border-radius:10px 10px 0 0}
+.card.who{overflow:hidden}
+.lp-cta.photo{background:linear-gradient(rgba(14,21,40,.66),rgba(14,21,40,.78)),var(--cta) center/cover no-repeat;padding-block:clamp(3rem,8vw,5.5rem)}
+@media (max-width:860px){.lp-split{grid-template-columns:1fr}.lp-hero.photo{background:linear-gradient(rgba(14,21,40,.88),rgba(14,21,40,.88)),var(--hero) center/cover no-repeat}}
+</style>"""
+
 TIERS = {
     "insider": {"name": "Insider", "price": 19, "env": "STRIPE_PRICE_INSIDER",
                 "perks": ["Read and comment in every room", "Vote on ideas", "Member directory", "Weekly live calls"]},
@@ -587,6 +612,10 @@ class Handler(BaseHTTPRequestHandler):
             ideas = c.execute("SELECT COUNT(*) FROM ideas").fetchone()[0]
             founding_left = max(0, FOUNDING_LIMIT - c.execute("SELECT COUNT(*) FROM users WHERE founding=1").fetchone()[0])
         member_view = is_active(self.user)
+
+        def _img(key, cls, w):
+            pid, alt = LP_PHOTOS[key]
+            return f'<img class="{cls}" src="{_ux(pid, w)}" alt="{e(alt)}" loading="lazy" decoding="async">'
         cta = ('<a class="btn" href="/ideas">Go to the Idea Board</a>' if member_view else
                '<a class="btn" href="/apply">Apply for membership</a><a class="btn btn-ghost on-dark" href="/login">Member log in</a>')
 
@@ -643,9 +672,10 @@ class Handler(BaseHTTPRequestHandler):
         teaser_html = "".join(f'<details class="faq"><summary>{e(q)}</summary><p>{e(a)}</p></details>' for q, a in teaser)
 
         body = f'''
-<section class="lp-hero">
+{LP_CSS}
+<section class="lp-hero photo" style="--hero:url('{_ux(LP_PHOTOS["hero"][0], 1800)}')" role="img" aria-label="{e(LP_PHOTOS["hero"][1])}">
   <div class="lp-hero-in">
-    <img class="hero-mark" src="/logo.svg" alt="{e(CLUB_NAME)} logo" width="88" height="88">
+    <img class="hero-mark" src="/logo.svg" alt="{e(CLUB_NAME)} logo" width="64" height="64">
     <p class="eyebrow">Members only · Paid entry · Every member vetted</p>
     <h1>Where ideas become <span>companies</span></h1>
     <p class="lede">{e(CLUB_NAME)} is a private, paid club where entrepreneurs and inventors share business ideas, get honest feedback, find partners, and meet investors who are here to back new companies.</p>
@@ -655,10 +685,12 @@ class Handler(BaseHTTPRequestHandler):
 </section>
 
 <section class="block lp-intro">
+  <div class="lp-split"><div>
   <p class="eyebrow">What it is</p>
   <h2>A private room for people who build things</h2>
   <p>Most good ideas die because the person who had them never found the right feedback, partner or backer. Public social media is noisy, and nobody wants to post a real idea where anyone can copy it.</p>
   <p>{e(CLUB_NAME)} fixes that. Every member applies, is approved by a club admin, and pays to be here. Inside, you post ideas in the room for your industry, get feedback from people who take it seriously, and connect directly with investors who pay to see new opportunities.</p>
+  </div><figure>{_img("skyline", "lp-photo", 1000)}</figure></div>
   <div class="pillars">
     <div><h3>Share</h3><p>Post your idea on a simple Idea Card and lock sensitive inventions in the NDA Vault.</p></div>
     <div><h3>Connect</h3><p>Find co-founders, makers, marketers and mentors in the member directory.</p></div>
@@ -670,9 +702,9 @@ class Handler(BaseHTTPRequestHandler):
 
 <section class="block"><p class="eyebrow">Who it is for</p><h2>Three kinds of members</h2>
 <div class="grid3">
- <article class="card who"><h3>Entrepreneurs</h3><p>You have a business idea, or a business you want to grow.</p><ul><li>Post ideas and get real feedback</li><li>Find a co-founder or team</li><li>Climb the votes to pitch at Pitch Night</li><li>Promote your crowdfunding campaign</li></ul><p class="tierhint">Best tier: Founder, ${fnd["price"]}/month</p></article>
- <article class="card who"><h3>Inventors</h3><p>You have a product, prototype or patent and need a path to market.</p><ul><li>Share safely in the NDA Vault</li><li>Meet manufacturers and licensing partners</li><li>Team up with entrepreneurs who can sell it</li><li>Pitch to investors</li></ul><p class="tierhint">Best tier: Founder, ${fnd["price"]}/month</p></article>
- <article class="card who"><h3>Investors</h3><p>You want early access to new businesses and the people behind them.</p><ul><li>Browse ideas by industry and stage</li><li>Mark interest and message founders</li><li>Reserved seats at Pitch Night</li><li>Verified Investor badge</li></ul><p class="tierhint">Best tier: Investor, ${inv["price"]}/month</p></article>
+ <article class="card who">{_img("entrepreneurs", "who-photo", 700)}<h3>Entrepreneurs</h3><p>You have a business idea, or a business you want to grow.</p><ul><li>Post ideas and get real feedback</li><li>Find a co-founder or team</li><li>Climb the votes to pitch at Pitch Night</li><li>Promote your crowdfunding campaign</li></ul><p class="tierhint">Best tier: Founder, ${fnd["price"]}/month</p></article>
+ <article class="card who">{_img("inventors", "who-photo", 700)}<h3>Inventors</h3><p>You have a product, prototype or patent and need a path to market.</p><ul><li>Share safely in the NDA Vault</li><li>Meet manufacturers and licensing partners</li><li>Team up with entrepreneurs who can sell it</li><li>Pitch to investors</li></ul><p class="tierhint">Best tier: Founder, ${fnd["price"]}/month</p></article>
+ <article class="card who">{_img("investors", "who-photo", 700)}<h3>Investors</h3><p>You want early access to new businesses and the people behind them.</p><ul><li>Browse ideas by industry and stage</li><li>Mark interest and message founders</li><li>Reserved seats at Pitch Night</li><li>Verified Investor badge</li></ul><p class="tierhint">Best tier: Investor, ${inv["price"]}/month</p></article>
 </div>
 <p class="muted">Not ready to post yet? The Insider tier, ${ins["price"]}/month, lets you read, vote and give feedback.</p></section>
 
@@ -705,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
 <section class="block"><p class="eyebrow">Questions</p><h2>Common questions</h2><div class="faqs">{teaser_html}</div>
 <p><a href="/help">See all questions, help and tutorials</a></p></section>
 
-<section class="lp-cta"><h2>Your next company could start here</h2>
+<section class="lp-cta photo" style="--cta:url('{_ux(LP_PHOTOS["cta"][0], 1800)}')"><h2>Your next company could start here</h2>
 <p>Apply today. Founding Member spots left: {founding_left} of {FOUNDING_LIMIT}.</p><div class="row">{cta}</div></section>'''
         self.page("Members-only club for entrepreneurs, inventors and investors", body)
 
