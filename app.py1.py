@@ -111,7 +111,20 @@ MESSAGES = {
     "paid": "Payment received. Your membership is active.",
     "canceled": "Checkout canceled. You have not been charged.",
     "activated": "Membership activated.",
+    "contacted": "Thanks, your message was sent. We usually reply within 2 business days.",
 }
+
+CONTACT_TOPICS = [
+    ("general", "General question"),
+    ("membership", "Membership or applying"),
+    ("billing", "Billing or payments"),
+    ("partnership", "Partnership or sponsorship"),
+    ("investor", "Investor inquiry"),
+    ("press", "Press or media"),
+    ("problem", "Report a problem with the site"),
+    ("other", "Something else"),
+]
+CONTACT_TOPIC = dict(CONTACT_TOPICS)
 
 
 # ---------------------------------------------------------------- database
@@ -175,6 +188,12 @@ CREATE TABLE IF NOT EXISTS messages (
   body TEXT NOT NULL, created_at TEXT NOT NULL, read_at TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL, business TEXT DEFAULT '', email TEXT NOT NULL,
+  topic TEXT NOT NULL, body TEXT NOT NULL,
+  created_at TEXT NOT NULL, handled INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -247,6 +266,19 @@ def too_many_attempts(ip):
     hits = [x for x in LOGIN_ATTEMPTS.get(ip, []) if t - x < 600]
     LOGIN_ATTEMPTS[ip] = hits
     return len(hits) >= 10
+
+
+CONTACT_HITS = {}
+
+
+def contact_limited(ip):
+    """At most 5 messages per hour from one address, and 200 a day in total."""
+    t = time.time()
+    for k in list(CONTACT_HITS):
+        CONTACT_HITS[k] = [x for x in CONTACT_HITS[k] if t - x < 86400]
+    mine = [x for x in CONTACT_HITS.get(ip, []) if t - x < 3600]
+    total = sum(len(v) for v in CONTACT_HITS.values())
+    return len(mine) >= 5 or total >= 200
 
 
 def e(s):
@@ -322,15 +354,15 @@ def layout(title, body, user=None, csrf="", msg="", wide=False):
         admin = '<a href="/admin">Admin</a>' if user["is_admin"] else ""
         nav = f'''<nav class="links" aria-label="Main">
           <a href="/ideas">Idea Board</a><a href="/categories">Categories</a><a href="/crowdfund">Crowdfund</a>
-          <a href="/pitch">Pitch Night</a><a href="/members">Members</a><a href="/inbox">Inbox{dot}</a><a href="/help">Help</a>{admin}
+          <a href="/pitch">Pitch Night</a><a href="/members">Members</a><a href="/inbox">Inbox{dot}</a><a href="/help">Help</a><a href="/contact">Contact</a>{admin}
         </nav>
         <div class="me"><a href="/profile" class="me-link">{avatar(user, "sm")}<span>{e(user["name"].split()[0])}</span></a>
         <form method="post" action="/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="linkbtn">Log out</button></form></div>'''
     elif user:
-        nav = f'''<nav class="links"><a href="/account">My application</a><a href="/help">Help</a></nav>
+        nav = f'''<nav class="links"><a href="/account">My application</a><a href="/help">Help</a><a href="/contact">Contact</a></nav>
         <div class="me"><form method="post" action="/logout"><input type="hidden" name="csrf" value="{e(csrf)}"><button class="linkbtn">Log out</button></form></div>'''
     else:
-        nav = '<nav class="links"><a href="/#tiers">Membership</a><a href="/rules">Club rules</a><a href="/help">FAQ &amp; Help</a></nav><div class="me"><a href="/login">Log in</a><a class="btn btn-sm" href="/apply">Apply</a></div>'
+        nav = '<nav class="links"><a href="/#tiers">Membership</a><a href="/rules">Club rules</a><a href="/help">FAQ &amp; Help</a><a href="/contact">Contact</a></nav><div class="me"><a href="/login">Log in</a><a class="btn btn-sm" href="/apply">Apply</a></div>'
     flash = f'<div class="flash" role="status">{e(MESSAGES[msg])}</div>' if msg in MESSAGES else ""
     demo = ('<div class="demo-bar">Demo mode: payments are off until Stripe keys are added. '
             'See README.md.</div>') if DEMO_PAYMENTS else ""
@@ -344,7 +376,7 @@ def layout(title, body, user=None, csrf="", msg="", wide=False):
 {demo}
 <header class="top"><div class="wrap top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="34" height="34"><span>{e(CLUB_NAME)}</span></a>{nav}</div></header>
 <main class="wrap {'wide' if wide else ''}">{flash}{body}</main>
-<footer class="foot"><div class="wrap">{e(CLUB_NAME)} is a private membership club. It does not sell securities, hold investor funds or give investment advice. <a href="/about">About the club</a> · <a href="/rules">Club rules</a> · <a href="/help">FAQ, Help and Tutorials</a></div></footer>
+<footer class="foot"><div class="wrap">{e(CLUB_NAME)} is a private membership club. It does not sell securities, hold investor funds or give investment advice. <a href="/about">About the club</a> · <a href="/rules">Club rules</a> · <a href="/help">FAQ, Help and Tutorials</a> · <a href="/contact">Contact us</a></div></footer>
 </body></html>'''
 
 
@@ -682,8 +714,8 @@ class Handler(BaseHTTPRequestHandler):
             s = dict(c.execute("SELECT key, value FROM settings").fetchall())
         ins, fnd, inv = (TIERS[k] for k in ("insider", "founder", "investor"))
         support = s.get("support_email", "").strip()
-        contact = (f'Email the club admin at <strong class="selectable">{e(support)}</strong>.' if support
-                   else "Contact the club admin. Members can also send a message to any admin from their profile page.")
+        contact = (f'<a href="/contact">Send us a message</a>, or email <strong class="selectable">{e(support)}</strong>.' if support
+                   else '<a href="/contact">Send us a message</a> and the club admin will reply by email.')
         faq = [
             ("Membership", [
                 ("What is " + CLUB_NAME + "?",
@@ -809,6 +841,48 @@ class Handler(BaseHTTPRequestHandler):
 <div class="cfbox"><h3>Still stuck?</h3><p>{contact}</p></div></section>
 <section class="block" id="tutorials"><h2>Tutorials</h2><p class="muted">Pick the guide that matches you.</p><div class="tabs">{jump}</div><div class="tuts">{"".join(tutorials)}</div></section>'''
         self.page("FAQ, Help and Tutorials", body)
+
+    def contact(self, f=None, error=""):
+        f = f or {}
+        if not f and self.user:
+            f = {"name": self.user["name"], "email": self.user["email"]}
+        with db() as c:
+            row = c.execute("SELECT value FROM settings WHERE key='support_email'").fetchone()
+        support = (row["value"] if row else "").strip()
+        err = f'<p class="error" role="alert">{e(error)}</p>' if error else ""
+        direct = f'<p class="muted">Prefer email? Write to <strong class="selectable">{e(support)}</strong>.</p>' if support else ""
+        topics = [("", "Choose a topic")] + CONTACT_TOPICS
+        body = f'''<section class="narrow"><p class="eyebrow">Contact us</p><h1>Send us a message</h1>
+<p class="muted">Questions about membership, partnerships, investing or anything else. We usually reply within 2 business days.</p>{direct}{err}
+<form method="post" action="/contact" class="stack">{csrf_input(self.csrf)}
+<div class="two">{field("Your name", "name", f.get("name"), required=True, attrs='maxlength="80" autocomplete="name"')}{field("Business name", "business", f.get("business"), hint="Optional", attrs='maxlength="120" autocomplete="organization"')}</div>
+{field("Email", "email", f.get("email"), "email", True, "So we can reply to you", 'maxlength="200" autocomplete="email"')}
+{select("What is this about?", "topic", topics, f.get("topic", ""))}
+{field("Message", "body", f.get("body"), "textarea", True, attrs='maxlength="3000" rows="6"')}
+<label aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">Leave this empty <input type="text" name="company_site" tabindex="-1" autocomplete="off"></label>
+<button class="btn">Send message</button></form></section>'''
+        self.page("Contact us", body)
+
+    def contact_post(self, f):
+        if f.get("company_site"):
+            return self.redirect("/contact", "contacted")
+        name = f.get("name", "").strip()[:80]
+        email = f.get("email", "").strip().lower()[:200]
+        body = f.get("body", "").strip()[:3000]
+        if not name or not body:
+            return self.contact(f, "Fill in your name and a message.")
+        if not re.fullmatch(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+", email):
+            return self.contact(f, "Enter a valid email address so we can reply.")
+        if f.get("topic") not in CONTACT_TOPIC:
+            return self.contact(f, "Choose what your message is about.")
+        ip = (self.headers.get("X-Forwarded-For", "").split(",")[0].strip() or self.client_address[0])[:64]
+        if contact_limited(ip):
+            return self.contact(f, "Too many messages for now. Please try again later or email us.")
+        CONTACT_HITS.setdefault(ip, []).append(time.time())
+        with db() as c:
+            c.execute("INSERT INTO contact_messages(name,business,email,topic,body,created_at) VALUES(?,?,?,?,?,?)",
+                      (name, f.get("business", "").strip()[:120], email, f["topic"], body, now()))
+        self.redirect("/contact", "contacted")
 
     def rules(self):
         body = '''<section class="narrow prose"><p class="eyebrow">Club rules</p><h1>How the club works</h1>
@@ -1396,6 +1470,7 @@ class Handler(BaseHTTPRequestHandler):
             pending = c.execute("SELECT * FROM users WHERE status='pending' ORDER BY created_at").fetchall()
             everyone = c.execute("SELECT * FROM users WHERE status!='pending' ORDER BY created_at DESC LIMIT 500").fetchall()
             s = dict(c.execute("SELECT key, value FROM settings").fetchall())
+            inbox = c.execute("SELECT * FROM contact_messages ORDER BY handled, created_at DESC LIMIT 100").fetchall()
             stats = c.execute('''SELECT
                 (SELECT COUNT(*) FROM users WHERE status='active') a,
                 (SELECT COUNT(*) FROM users WHERE status='pending') p,
@@ -1409,12 +1484,24 @@ class Handler(BaseHTTPRequestHandler):
 
         pend = "".join(f'''<li class="app"><div><h3>{e(p["name"])}</h3><p class="muted">{e(p["email"])} · {e(ROLES[p["role"]])} · applying for {e(TIERS[p["tier"]]["name"])} · {e(p["location"])} · {ago(p["created_at"])}</p>{para(p["bio"])}{f'<p><a href="{e(safe_url(p["website"]))}" target="_blank" rel="noopener noreferrer">{e(p["website"])}</a></p>' if safe_url(p["website"]) else ""}</div>
 <div class="row">{btn(p["id"], "approve", "Approve")}{btn(p["id"], "comp", "Approve free (comp)", "btn-ghost")}{btn(p["id"], "reject", "Reject", "btn-ghost danger")}</div></li>''' for p in pending)
+        def contact_item(m):
+            subj = urllib.parse.quote(f'Re: your message to {CLUB_NAME}')
+            reply = f'mailto:{urllib.parse.quote(m["email"], safe="@")}?subject={subj}'
+            biz = f' · {e(m["business"])}' if m["business"] else ""
+            done = ('<span class="status st-active">handled</span>' if m["handled"] else
+                    f'<form method="post" action="/admin/contact/{m["id"]}">{cs}<button class="btn btn-sm btn-ghost">Mark handled</button></form>')
+            return f'''<li class="app"{' style="opacity:.6"' if m["handled"] else ""}><div><h3>{e(CONTACT_TOPIC.get(m["topic"], m["topic"]))}</h3>
+<p class="muted">{e(m["name"])}{biz} · <span class="selectable">{e(m["email"])}</span> · {ago(m["created_at"])}</p>{para(m["body"])}</div>
+<div class="row"><a class="btn btn-sm" href="{e(reply)}">Reply by email</a>{done}</div></li>'''
+        new_msgs = sum(1 for m in inbox if not m["handled"])
+        msgs = "".join(contact_item(m) for m in inbox)
         tier_sel = lambda r: f'<form method="post" action="/admin/user/{r["id"]}" class="inline">{cs}<input type="hidden" name="action" value="tier"><label class="sr" for="t{r["id"]}">Tier</label><select id="t{r["id"]}" name="tier">{"".join(f"<option value={k}{chr(32) + "selected" if k == r["tier"] else ""}>{v["name"]}</option>" for k, v in TIERS.items())}</select><button class="linkbtn">Set</button></form>'
         rows = "".join(f'''<tr><td><a href="/members/{r["id"]}">{e(r["name"])}</a>{" ★" if r["founding"] else ""}</td><td>{e(r["email"])}</td><td>{e(ROLES[r["role"]])}</td><td>{tier_sel(r)}</td>
 <td><span class="status st-{e(r["status"])}">{e(r["status"])}</span></td><td class="row">{"" if r["is_admin"] else (btn(r["id"], "suspend", "Suspend", "btn-ghost danger") if r["status"] != "suspended" else btn(r["id"], "comp", "Restore", "btn-ghost"))}{"" if r["status"] == "active" or r["is_admin"] or r["status"] == "suspended" else btn(r["id"], "comp", "Activate free", "btn-ghost")}{"" if r["id"] == self.user["id"] else btn(r["id"], "resetpw", "Reset password", "btn-ghost")}</td></tr>''' for r in everyone)
         body = f'''<div class="pagehead"><div><p class="eyebrow">Club admin</p><h1>Run the club</h1></div></div>
 <dl class="facts dark"><div><dt>Active members</dt><dd>{stats["a"]}</dd></div><div><dt>Waiting for review</dt><dd>{stats["p"]}</dd></div><div><dt>Ideas</dt><dd>{stats["i"]}</dd></div><div><dt>Comments</dt><dd>{stats["m"]}</dd></div><div><dt>Monthly revenue (list price)</dt><dd>${mrr:,}</dd></div></dl>
 <section class="block"><h2>Applications ({len(pending)})</h2><p class="muted">"Approve" asks the member to pay. "Approve free" activates them without payment, for example the first investors you invite.</p><ul class="apps">{pend or '<li class="empty">No applications waiting.</li>'}</ul></section>
+<section class="block" id="messages"><h2>Contact messages ({new_msgs} new)</h2><p class="muted">Messages sent from the <a href="/contact">Contact us</a> page. Reply by email, then mark them handled.</p><ul class="apps">{msgs or '<li class="empty">No messages yet.</li>'}</ul></section>
 <section class="block"><h2>Pitch Night and support</h2><form method="post" action="/admin/settings" class="stack narrowp">{cs}
 {field("Next Pitch Night (shown to members)", "pitch_date", s.get("pitch_date", ""), hint="For example: Thursday, January 15 at 7 pm Eastern", attrs='maxlength="120"')}
 {field("Video call link", "pitch_link", s.get("pitch_link", ""), "url", hint="Zoom, Google Meet or similar. Must start with https://", attrs='placeholder="https://"')}
@@ -1452,6 +1539,13 @@ class Handler(BaseHTTPRequestHandler):
                 c.execute("UPDATE users SET tier=? WHERE id=?", (f["tier"], uid))
         self.redirect("/admin", "saved")
 
+    def admin_contact(self, f, mid):
+        if not self.need_member() or not self.user["is_admin"]:
+            return self.not_found()
+        with db() as c:
+            c.execute("UPDATE contact_messages SET handled=1 WHERE id=?", (int(mid),))
+        self.redirect("/admin#messages", "saved")
+
     def admin_settings(self, f):
         if not self.need_member() or not self.user["is_admin"]:
             return self.not_found()
@@ -1466,6 +1560,7 @@ class Handler(BaseHTTPRequestHandler):
 Handler.GET_ROUTES = [
     (r"/", Handler.home), (r"/about", Handler.landing), (r"/rules", Handler.rules), (r"/help", Handler.help),
     (r"/apply", lambda h: h.apply_form()), (r"/login", lambda h: h.login_form()),
+    (r"/contact", lambda h: h.contact()),
     (r"/account", Handler.account),
     (r"/ideas", Handler.ideas), (r"/ideas/new", lambda h: h.idea_form()),
     (r"/ideas/(\d+)", Handler.idea_view), (r"/ideas/(\d+)/edit", Handler.idea_edit),
@@ -1477,6 +1572,7 @@ Handler.GET_ROUTES = [
 ]
 Handler.POST_ROUTES = [
     (r"/apply", Handler.apply_post), (r"/login", Handler.login_post), (r"/logout", Handler.logout_post),
+    (r"/contact", Handler.contact_post), (r"/admin/contact/(\d+)", Handler.admin_contact),
     (r"/checkout", Handler.checkout_post), (r"/billing", Handler.billing_post),
     (r"/ideas/new", Handler.idea_new_post), (r"/ideas/(\d+)/edit", Handler.idea_edit_post),
     (r"/ideas/(\d+)/vote", Handler.idea_vote), (r"/ideas/(\d+)/interest", Handler.idea_interest),
