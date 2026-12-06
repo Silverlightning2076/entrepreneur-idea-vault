@@ -76,6 +76,8 @@ SEO_PAGES = {  # public pages search engines may list, with their search-result 
     "/rules": "The club rules that keep Entrepreneur Idea Vault safe, respectful and spam-free for entrepreneurs, inventors and investors.",
     "/apply": "Apply to join Entrepreneur Idea Vault. Applying is free; you are only charged after an admin approves you. Insider, Founder and Investor tiers.",
     "/contact": "Contact Entrepreneur Idea Vault about membership, billing, partnerships, investors or press.",
+    "/privacy": "How Entrepreneur Idea Vault collects, uses and protects member information. No ads, no tracking cookies, and we never sell your data.",
+    "/terms": "The Terms of Service for Entrepreneur Idea Vault membership: billing, cancellation, idea ownership, the NDA Vault and member conduct.",
 }
 SEO_ALIASES = {"/about": "/"}  # same content as another page: point search engines to the main one
 ROBOTS_TXT = f"""User-agent: *
@@ -464,7 +466,7 @@ def layout(title, body, user=None, csrf="", msg="", wide=False, path=""):
 {demo}
 <header class="top"><div class="wrap top-in"><a class="logo" href="/"><img src="/logo.svg" alt="" width="34" height="34"><span>{e(CLUB_NAME)}</span></a>{nav}</div></header>
 <main class="wrap {'wide' if wide else ''}">{flash}{body}</main>
-<footer class="foot"><div class="wrap">{e(CLUB_NAME)} is a private membership club. It does not sell securities, hold investor funds or give investment advice. <a href="/about">About the club</a> · <a href="/rules">Club rules</a> · <a href="/help">FAQ, Help and Tutorials</a> · <a href="/contact">Contact us</a></div></footer>
+<footer class="foot"><div class="wrap">{e(CLUB_NAME)} is a private membership club. It does not sell securities, hold investor funds or give investment advice. <a href="/about">About the club</a> · <a href="/rules">Club rules</a> · <a href="/help">FAQ, Help and Tutorials</a> · <a href="/contact">Contact us</a> · <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></div></footer>
 </body></html>'''
 
 
@@ -994,6 +996,105 @@ class Handler(BaseHTTPRequestHandler):
 <h2>Investors</h2><p>The Verified Investor badge means a member pays for the Investor tier. It is not a check of their wealth or accreditation. Do your own due diligence.</p></section>'''
         self.page("Club rules", body)
 
+    def legal_contact(self):
+        with db() as c:
+            row = c.execute("SELECT value FROM settings WHERE key='support_email'").fetchone()
+        return (row["value"] if row and row["value"].strip() else "support@entrepreneurideavault.com").strip()
+
+    def privacy(self):
+        em = e(self.legal_contact())
+        body = f"""<section class="narrow prose"><p class="eyebrow">Legal</p><h1>Privacy Policy</h1>
+<p class="muted">Effective December 5, 2026</p>
+<p>This policy explains what information {e(CLUB_NAME)} ("the club", "we", "us") collects when you visit entrepreneurideavault.com or become a member, how we use it, who we share it with, and the choices you have.</p>
+
+<h2>Information we collect</h2>
+<p><strong>When you apply or become a member:</strong> your name, email address, a password (stored only as a secure one-way hash, never in readable form), your role (entrepreneur, inventor or investor), your membership tier, and anything you choose to add to your profile, such as a bio, location, skills and website.</p>
+<p><strong>What you post in the club:</strong> ideas, comments, votes, investor interest, private messages between members, and the date you accepted the club NDA.</p>
+<p><strong>When you contact us:</strong> your name, business name, email address, topic and message.</p>
+<p><strong>Payments:</strong> membership payments are handled by Stripe. We never see or store your full card number. We keep only the Stripe customer and subscription references needed to link your payment to your membership.</p>
+<p><strong>Technical information:</strong> our hosting provider keeps standard server logs, which include IP addresses, browser type and the pages requested. We use IP addresses briefly to limit repeated login attempts and contact-form spam.</p>
+
+<h2>Cookies</h2>
+<p>We use only the cookies the site needs to work: one that keeps you logged in and one that protects forms against forgery. We do not use advertising or tracking cookies, and we do not run analytics that profile you.</p>
+
+<h2>How we use your information</h2>
+<ul><li>To review applications and run your membership</li><li>To show your profile, ideas and comments to other approved members</li><li>To process payments and manage subscriptions through Stripe</li><li>To reply to messages and give support</li><li>To keep the club safe, prevent spam and abuse, and enforce the club rules</li><li>To meet legal, tax and accounting obligations</li></ul>
+<p>We do not sell your personal information, and we do not share it for advertising.</p>
+
+<h2>Who can see what</h2>
+<p>Ideas, comments, profiles and the member directory are visible only to approved, paying members, never to the public. Ideas in the NDA Vault can be opened only by members who have accepted the club NDA. Private messages are visible to the sender and the recipient. Club admins can see member information and content when needed to run and moderate the club.</p>
+
+<h2>Service providers we share information with</h2>
+<ul><li><strong>Stripe</strong>, for payments and billing</li><li><strong>Render</strong>, which hosts the website and its database</li><li><strong>Namecheap</strong>, which forwards email sent to our support address</li><li><strong>Google Fonts</strong> and <strong>Unsplash</strong>, which serve the site's fonts and photos; your browser contacts them directly, so they receive your IP address</li></ul>
+<p>Each provider handles information under its own privacy policy. We may also disclose information if the law requires it, or to protect the rights and safety of the club and its members.</p>
+
+<h2>How long we keep it</h2>
+<p>We keep your account information while you are a member. If you ask us to delete your account, we delete your profile, ideas, comments, votes and messages, except for records we must keep for legal, tax or accounting reasons, such as payment records held by Stripe. Server logs are kept for a limited time by our hosting provider.</p>
+
+<h2>Your choices and rights</h2>
+<p>You can view and update your profile at any time. You can ask us for a copy of your information, ask us to correct it, or ask us to delete your account by writing to <strong class="selectable">{em}</strong> or using the <a href="/contact">contact form</a>. Depending on where you live, you may have additional rights under local law; we will honor them.</p>
+
+<h2>Security</h2>
+<p>We use encrypted connections (HTTPS), hashed passwords, protected cookies and limits on login attempts. No system is perfectly secure, so please use a strong, unique password.</p>
+
+<h2>Children</h2>
+<p>The club is for adults. You must be at least 18 years old to apply, and we do not knowingly collect information from anyone under 18.</p>
+
+<h2>Changes to this policy</h2>
+<p>If we change this policy, we will update the date at the top of this page. For significant changes, we will tell members by email or on the site.</p>
+
+<h2>Contact</h2>
+<p>Questions about privacy: <strong class="selectable">{em}</strong> or the <a href="/contact">contact form</a>.</p></section>"""
+        self.page("Privacy Policy", body)
+
+    def terms(self):
+        em = e(self.legal_contact())
+        prices = ", ".join(f'{e(t["name"])} ${t["price"]}' for t in TIERS.values())
+        body = f"""<section class="narrow prose"><p class="eyebrow">Legal</p><h1>Terms of Service</h1>
+<p class="muted">Effective December 5, 2026</p>
+<p>These terms are an agreement between you and {e(CLUB_NAME)} ("the club", "we", "us") for using entrepreneurideavault.com and club membership. By applying, joining or using the site, you agree to these terms, the <a href="/rules">club rules</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+
+<h2>1. Who can join</h2>
+<p>You must be at least 18 years old and able to enter a binding agreement. Membership is by application. We may approve or decline any application at our discretion. Give accurate information and keep your password private; you are responsible for activity on your account.</p>
+
+<h2>2. Membership, billing and cancellation</h2>
+<ul><li>Membership is a monthly subscription. Current prices: {prices} per month, in US dollars, plus any applicable taxes.</li>
+<li>You are charged only after your application is approved, then automatically each month until you cancel.</li>
+<li>You can cancel any time from your profile (Manage billing). Your access continues until the end of the month you paid for, and you will not be charged again.</li>
+<li>Payments are generally non-refundable, except where the law requires a refund or we choose to give one.</li>
+<li>If we change prices, we will tell you before the change applies to your next billing period.</li>
+<li>Payments are processed by Stripe under Stripe's own terms.</li></ul>
+
+<h2>3. Your content and ideas</h2>
+<p>You keep ownership of everything you post, including your ideas, inventions, comments and messages. You give the club a limited permission to store and display your content to other members so the club can work. This permission ends when you delete the content or your account, except for copies other members already received in messages.</p>
+<p>Only post content you have the right to share. Do not post anything illegal, infringing, misleading, hateful or harassing.</p>
+
+<h2>4. Confidentiality and the NDA Vault</h2>
+<p>Ideas in the NDA Vault can be opened only by members who accept the club non-disclosure agreement. Members who accept it agree not to share, copy or use a Vault idea without the inventor's written permission. All members agree not to copy or misuse ideas posted anywhere in the club.</p>
+<p>We cannot guarantee that no one will misuse an idea. Share only what you need to, and protect inventions with a patent filing before you share details. The club is not responsible for how other members use information you choose to share.</p>
+
+<h2>5. Not an investment platform</h2>
+<p>The club is a meeting place. It does not sell or offer securities, act as a broker, dealer or funding portal, hold or move investment money, take a share of money raised, or give investment, legal or tax advice. Any agreement between members is solely between those members, who should use their own lawyers and advisers. The Verified Investor badge means a member pays for the Investor tier; it is not a check of wealth, experience or accreditation. Do your own due diligence.</p>
+
+<h2>6. Conduct and moderation</h2>
+<p>Follow the <a href="/rules">club rules</a>. We may remove content and suspend or end any membership that breaks these terms or the rules, or that puts the club or its members at risk. If we end a membership for a serious breach, no refund is due for the remaining period.</p>
+
+<h2>7. Changes to the service and these terms</h2>
+<p>We may change or improve the club's features. If we change these terms, we will update the date at the top of this page and tell members about significant changes. Continuing to use the club after a change means you accept the new terms.</p>
+
+<h2>8. Disclaimers</h2>
+<p>The club is provided "as is" and "as available". We do not promise that the site will always be available or error-free, or that membership will lead to any partnership, investment, customer or result. Feedback and opinions from members are their own, not ours.</p>
+
+<h2>9. Limitation of liability</h2>
+<p>To the fullest extent the law allows, the club is not liable for indirect, incidental or consequential losses, lost profits, or losses caused by other members. Our total liability for any claim is limited to the membership fees you paid in the three months before the claim.</p>
+
+<h2>10. Governing law</h2>
+<p>These terms are governed by the laws of the State of Florida, USA. Any dispute will be handled in the state or federal courts located in Florida, unless the law where you live gives you the right to bring a claim locally.</p>
+
+<h2>11. Contact</h2>
+<p>Questions about these terms: <strong class="selectable">{em}</strong> or the <a href="/contact">contact form</a>.</p></section>"""
+        self.page("Terms of Service", body)
+
     # ----- apply / login
     def apply_form(self, f=None, error=""):
         f = f or {"tier": self.query.get("tier", "founder")}
@@ -1009,7 +1110,7 @@ class Handler(BaseHTTPRequestHandler):
 {field("City and state", "location", f.get("location"), attrs='maxlength="80"')}
 {field("Tell us about you and what you are building", "bio", f.get("bio"), "textarea", True, attrs='maxlength="1500"')}
 {field("Website or LinkedIn", "website", f.get("website"), "url", hint="Must start with https://", attrs='placeholder="https://"')}
-<label class="check"><input type="checkbox" name="agree" value="1" required> I agree to the <a href="/rules" target="_blank">club rules</a>, and I understand the club does not hold investor money or sell securities.</label>
+<label class="check"><input type="checkbox" name="agree" value="1" required> I am 18 or older and agree to the <a href="/terms" target="_blank">Terms of Service</a>, <a href="/privacy" target="_blank">Privacy Policy</a> and <a href="/rules" target="_blank">club rules</a>, and I understand the club does not hold investor money or sell securities.</label>
 <button class="btn">Submit application</button></form>
 <p class="muted">Already a member? <a href="/login">Log in</a></p></section>'''
         self.page("Apply", body)
@@ -1659,7 +1760,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 Handler.GET_ROUTES = [
-    (r"/", Handler.home), (r"/about", Handler.landing), (r"/rules", Handler.rules), (r"/help", Handler.help),
+    (r"/", Handler.home), (r"/about", Handler.landing), (r"/rules", Handler.rules), (r"/privacy", Handler.privacy), (r"/terms", Handler.terms), (r"/help", Handler.help),
     (r"/apply", lambda h: h.apply_form()), (r"/login", lambda h: h.login_form()),
     (r"/contact", lambda h: h.contact()),
     (r"/account", Handler.account),
